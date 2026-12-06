@@ -1,0 +1,39 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+
+# --- Virtual environments ---
+venv/
+.venv/
+env/
+ENV/
+
+# --- macOS ---
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# --- VS Code / JetBrains ---
+.vscode/
+.idea/
+
+# --- Local, user-specific game data (created at runtime) ---
+highscore.json
+calibration.json
+
+# --- Downloaded MediaPipe model (re-downloaded automatically on first run) ---
+assets/models/*.task
+*.part
+
+# --- Secrets / misc ---
+.env
+*.log

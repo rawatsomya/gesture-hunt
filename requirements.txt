@@ -1,0 +1,5 @@
+# GESTURE HUNT runtime dependencies (Python 3.10 - 3.12; developed against 3.12)
+pygame>=2.6.0
+numpy>=1.26
+opencv-python>=4.9
+mediapipe>=0.10.14
