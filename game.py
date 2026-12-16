@@ -10,7 +10,7 @@ import pygame
 
 import ui
 from audio import Audio
-from duck import Duck, pick_kind
+from duck import Duck, pick_kind, swift_ramp, swift_unlocked
 from camera_panel import CameraPanel
 from effects import Background, Effects
 from debug_overlay import draw_debug
@@ -296,7 +296,9 @@ class Game:
     def update_menu_ducks(self, dt):
         self.menu_spawn -= dt
         if self.menu_spawn <= 0 and len(self.menu_ducks) < 4:
-            self.menu_ducks.append(Duck(pick_kind(1, self.rng), 1, self.rng))
+            # attract mode showcases every duck type, so it ignores the score gate
+            self.menu_ducks.append(Duck(pick_kind(1, self.rng, SWIFT_UNLOCK_SCORE + SWIFT_RAMP_SCORE),
+                                        1, self.rng))
             self.menu_spawn = self.rng.uniform(1.2, 2.6)
         for d in self.menu_ducks:
             d.update(dt)
@@ -402,6 +404,26 @@ class Game:
         self.effects.popup("REACH SAVED", (WIDTH // 2, 330), C["gold"], 44)
 
     # -- gameplay -----------------------------------------------------------
+    def difficulty_level(self):
+        """Level used for spawn pace and duck speed. The clock level is only an upper bound:
+        the SCORE decides how far difficulty may go (capped before the Swift unlock, then it
+        climbs one step per PHASE2_SCORE_PER_LEVEL points)."""
+        if not swift_unlocked(self.score):
+            return min(self.level, PHASE1_MAX_LEVEL)
+        steps = (self.score - SWIFT_UNLOCK_SCORE) // PHASE2_SCORE_PER_LEVEL
+        return min(self.level, PHASE1_MAX_LEVEL + 1 + steps)
+
+    def duck_speed_scale(self):
+        """Gentle speed before the unlock, easing up to normal speed after it."""
+        if not swift_unlocked(self.score):
+            return PHASE1_SPEED_SCALE
+        return PHASE1_SPEED_SCALE + (1.0 - PHASE1_SPEED_SCALE) * (swift_ramp(self.score) - 0.5) * 2
+
+    def spawn_duck(self):
+        lvl = self.difficulty_level()
+        kind = pick_kind(lvl, self.rng, self.score)
+        self.ducks.append(Duck(kind, lvl, self.rng, self.duck_speed_scale()))
+
     def multiplier(self):
         return min(MAX_MULTIPLIER, 1 + max(0, self.combo - 1) // COMBO_STEP)
 
@@ -422,9 +444,10 @@ class Game:
 
         self.spawn_timer -= dt
         if self.spawn_timer <= 0 and len(self.ducks) < MAX_DUCKS:
-            for _ in range(2 if self.level >= 3 and self.rng.random() < 0.25 else 1):
-                self.ducks.append(Duck(pick_kind(self.level, self.rng), self.level, self.rng))
-            interval = max(MIN_SPAWN_INTERVAL, BASE_SPAWN_INTERVAL - (self.level - 1) * 0.14)
+            lvl = self.difficulty_level()
+            for _ in range(2 if lvl >= 3 and self.rng.random() < 0.25 else 1):
+                self.spawn_duck()
+            interval = max(MIN_SPAWN_INTERVAL, BASE_SPAWN_INTERVAL - (lvl - 1) * 0.14)
             self.spawn_timer = interval * self.rng.uniform(0.7, 1.3)
 
         if inp.fire and inp.valid:

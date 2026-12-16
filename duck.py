@@ -3,7 +3,8 @@ import math
 
 import pygame
 
-from settings import DUCK_KINDS, HEIGHT, HIT_TOLERANCE, WIDTH
+from settings import (DUCK_KINDS, HEIGHT, HIT_TOLERANCE, SWIFT_RAMP_SCORE, SWIFT_UNLOCK_SCORE,
+                      WIDTH)
 
 WING_FRAMES = [1.0, 0.4, -0.5, -1.0, -0.5, 0.4]   # one flap cycle
 _cache = {}
@@ -73,14 +74,30 @@ def get_sprite(kind, frame, dead, flip):
     return _cache[key]
 
 
-def pick_kind(level, rng):
-    kinds = ["mallard", "swift", "heavy"]
-    weights = [60, 18 + 6 * level, 16]
+def swift_unlocked(score):
+    """Swift ducks are unlocked by the player's actual score only."""
+    return score >= SWIFT_UNLOCK_SCORE
+
+
+def swift_ramp(score):
+    """0.5 right at the unlock, rising to 1.0 over SWIFT_RAMP_SCORE points (0 while locked)."""
+    if not swift_unlocked(score):
+        return 0.0
+    return 0.5 + 0.5 * min(1.0, (score - SWIFT_UNLOCK_SCORE) / SWIFT_RAMP_SCORE)
+
+
+def pick_kind(level, rng, score=0):
+    """Choose a duck kind. Below SWIFT_UNLOCK_SCORE only Heavy and Mallard can appear."""
+    kinds = ["mallard", "heavy"]
+    weights = [60, 16]
+    if swift_unlocked(score):
+        kinds.append("swift")
+        weights.append((18 + 6 * level) * swift_ramp(score))
     return rng.choices(kinds, weights)[0]
 
 
 class Duck:
-    def __init__(self, kind, level, rng):
+    def __init__(self, kind, level, rng, speed_scale=1.0):
         spec = DUCK_KINDS[kind]
         self.kind = kind
         self.spec = spec
@@ -89,7 +106,7 @@ class Duck:
         self.dir = rng.choice((-1, 1))
         self.x = -self.w if self.dir == 1 else WIDTH + self.w
         self.base_y = rng.uniform(110, HEIGHT - 300)
-        speed = rng.uniform(150, 210) * spec["speed"] * (1 + 0.07 * (level - 1))
+        speed = rng.uniform(150, 210) * spec["speed"] * (1 + 0.07 * (level - 1)) * speed_scale
         self.vx = self.dir * speed
         self.vy = rng.uniform(-45, 45)
         self.amp = rng.uniform(8, 40)
