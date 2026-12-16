@@ -21,7 +21,7 @@ except ImportError:
     sys.modules["pygame"] = mock.MagicMock()
 
 import settings as S  # noqa: E402
-from duck import Duck  # noqa: E402
+from duck import Duck, pick_kind  # noqa: E402
 from effects import Effects  # noqa: E402
 import game as game_module  # noqa: E402
 from game import GAMEOVER, PAUSED, PLAYING, Game  # noqa: E402
@@ -244,6 +244,132 @@ class RoundEndTests(unittest.TestCase):
         g.update_playing(DT, IDLE)
         self.assertTrue(g.new_best)
         self.assertEqual(g.load_highscore(), 500)
+
+
+class ProgressiveDifficultyTests(unittest.TestCase):
+    """Swift ducks unlock at S.SWIFT_UNLOCK_SCORE (2,000) points - by score only."""
+
+    def kinds_spawned(self, g, n=400):
+        g.ducks = []
+        for _ in range(n):
+            g.spawn_duck()
+        return {d.kind for d in g.ducks}
+
+    def test_unlock_threshold_is_2000(self):
+        self.assertEqual(S.SWIFT_UNLOCK_SCORE, 2000)
+
+    def test_pick_kind_never_returns_swift_below_2000(self):
+        rng = random.Random(1)
+        for score in (0, 500, 1999):
+            for level in (1, 4, 7):
+                kinds = {pick_kind(level, rng, score) for _ in range(500)}
+                self.assertEqual(kinds, {"mallard", "heavy"})
+
+    def test_pick_kind_default_score_is_locked(self):
+        rng = random.Random(2)
+        self.assertNotIn("swift", {pick_kind(3, rng) for _ in range(500)})
+
+    def test_pick_kind_allows_swift_at_exactly_2000(self):
+        rng = random.Random(3)
+        self.assertEqual({pick_kind(1, rng, 2000) for _ in range(800)}, {"mallard", "heavy", "swift"})
+
+    def test_game_spawns_only_heavy_and_mallard_at_1999(self):
+        g = make_game()
+        g.score = 1999
+        self.assertEqual(self.kinds_spawned(g), {"mallard", "heavy"})
+
+    def test_game_spawns_swift_alongside_others_at_2000(self):
+        g = make_game()
+        g.score = 2000
+        self.assertEqual(self.kinds_spawned(g), {"mallard", "heavy", "swift"})
+
+    def test_unlock_ignores_elapsed_time_and_level(self):
+        late = make_game()
+        late.score, late.elapsed = 1999, 10 * S.LEVEL_DURATION     # late in the round, still locked
+        late.update_playing(0.0, IDLE)
+        self.assertGreaterEqual(late.level, 5)
+        self.assertEqual(self.kinds_spawned(late), {"mallard", "heavy"})
+        early = make_game()
+        early.score, early.elapsed = 2000, 0.0                      # first second, already unlocked
+        early.update_playing(0.0, IDLE)
+        self.assertEqual(early.level, 1)
+        self.assertIn("swift", self.kinds_spawned(early))
+
+    def test_update_playing_spawn_path_respects_the_gate(self):
+        g = make_game()
+        g.score = 1500
+        seen = set()
+        for _ in range(3000):
+            g.spawn_timer = 0.0
+            g.ducks = []
+            g.update_playing(0.0, IDLE)
+            seen |= {d.kind for d in g.ducks}
+        self.assertEqual(seen, {"mallard", "heavy"})
+
+    def test_hit_that_crosses_2000_unlocks_swift(self):
+        g = make_game()
+        g.score = 1950
+        self.assertNotIn("swift", self.kinds_spawned(g))
+        duck = Duck("mallard", 1, g.rng)
+        duck.x, duck.y, duck.vx, duck.vy, duck.amp = 640, 360, 0, 0, 0
+        g.ducks = [duck]
+        g.update_playing(0.0, fire_input((640, 360)))
+        self.assertGreaterEqual(g.score, 2000)
+        self.assertIn("swift", self.kinds_spawned(g))
+
+    def test_new_round_relocks_swift(self):
+        g = make_game()
+        g.score = 2500
+        g.start_game()
+        self.assertEqual(g.score, 0)
+        self.assertNotIn("swift", self.kinds_spawned(g))
+
+    def test_swift_ramps_in_gradually(self):
+        rng = random.Random(4)
+        def swift_share(score):
+            return sum(pick_kind(3, rng, score) == "swift" for _ in range(6000)) / 6000
+        self.assertLess(swift_share(2000), swift_share(2000 + S.SWIFT_RAMP_SCORE))
+
+    def test_phase1_ducks_are_slower_than_unscaled(self):
+        g = make_game()
+        g.score = 0
+        self.assertLess(g.duck_speed_scale(), 1.0)
+        for _ in range(200):
+            g.spawn_duck()
+        # fastest possible Mallard speed in phase 1 stays under the old unscaled maximum
+        mallards = [abs(d.vx) for d in g.ducks if d.kind == "mallard"]
+        self.assertLess(max(mallards), 210 * (1 + 0.07 * (S.PHASE1_MAX_LEVEL - 1)))
+
+    def test_swift_stays_clearly_faster_than_the_other_ducks(self):
+        g = make_game()
+        for score in (2000, 3500, 6000):
+            g.score = score
+            g.ducks = []
+            for _ in range(400):
+                g.spawn_duck()
+            speeds = {k: [abs(d.vx) for d in g.ducks if d.kind == k] for k in ("swift", "mallard", "heavy")}
+            self.assertGreater(min(speeds["swift"]), max(speeds["mallard"]))
+            self.assertGreater(min(speeds["swift"]), max(speeds["heavy"]))
+
+    def test_difficulty_rises_gradually_and_never_exceeds_clock_level(self):
+        g = make_game()
+        g.elapsed = 10 * S.LEVEL_DURATION
+        g.level = 11
+        prev = g.difficulty_level()
+        for score in range(0, 8000, 100):
+            g.score = score
+            lvl = g.difficulty_level()
+            self.assertGreaterEqual(lvl, prev)
+            self.assertLessEqual(lvl, g.level)
+            self.assertLessEqual(lvl - prev, 1)       # no sudden jumps
+            prev = lvl
+        g.score = 1999
+        self.assertEqual(g.difficulty_level(), S.PHASE1_MAX_LEVEL)
+
+    def test_existing_duck_types_are_unchanged(self):
+        self.assertEqual(set(S.DUCK_KINDS), {"mallard", "swift", "heavy"})
+        self.assertEqual((S.DUCK_KINDS["heavy"]["speed"], S.DUCK_KINDS["mallard"]["speed"],
+                          S.DUCK_KINDS["swift"]["speed"]), (0.65, 1.0, 1.7))
 
 
 if __name__ == "__main__":

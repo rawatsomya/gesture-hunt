@@ -23,6 +23,12 @@ MIN_SPAWN_INTERVAL = 0.5
 MAX_DUCKS = 7
 COMBO_STEP = 3            # every N consecutive hits raises the multiplier
 MAX_MULTIPLIER = 5
+# Progressive duck difficulty (driven by the player's SCORE, not by time or level)
+SWIFT_UNLOCK_SCORE = 2000   # Swift ducks never spawn below this score
+SWIFT_RAMP_SCORE = 1500     # points after the unlock over which Swift frequency/speed ramp to full
+PHASE1_SPEED_SCALE = 0.85   # Heavy/Mallard speed multiplier before the unlock (slow and comfortable)
+PHASE1_MAX_LEVEL = 2        # difficulty level is capped here before the unlock
+PHASE2_SCORE_PER_LEVEL = 600  # after the unlock, +1 difficulty level per this many extra points
 HIT_TOLERANCE = 14        # extra pixels of forgiveness around a duck
 DWELL_TIME = 1.2          # seconds to hover on a button in hand mode
 
